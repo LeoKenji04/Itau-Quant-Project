@@ -1,0 +1,16 @@
+numpy
+pandas
+polars
+yfinance
+matplotlib
+seaborn
+scikit-learn
+lightgbm
+statsmodels
+joblib
+torch
+torchvision
+stable-baselines3
+gym
+optuna
+tqdm

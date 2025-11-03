@@ -1,17 +1,18 @@
+# src/cointegration.py
 from statsmodels.tsa.stattools import coint
 import pandas as pd
+import numpy as np
 
-def testar_cointegracao(preco_x, preco_y):
+def testar_cointegracao(preco_x: pd.Series, preco_y: pd.Series) -> float:
     """
-    Hipótese nula: Não há cointegração entre as séries
-    Isso significa que um P-valor menor que 0.05, rejeita-se a hipótese nula e há cointegração entre as séries
+    Retorna o p-value do teste Engle-Granger entre preco_x e preco_y.
     """
-    # Limpando os valores da base
-    preco_x_clean = preco_x.dropna()
-    preco_y_clean = preco_y.dropna()
-
-    # Padronizando índice
-    aligned_x, aligned_y = preco_x_clean.align(preco_y_clean, join = 'inner')
-
-    score, pvalue, _ = coint(aligned_x, aligned_y)
-    return pvalue
+    x = preco_x.dropna()
+    y = preco_y.dropna()
+    if x.empty or y.empty:
+        return np.nan
+    aligned_x, aligned_y = x.align(y, join="inner")
+    if len(aligned_x) < 10:
+        return np.nan
+    _, pvalue, _ = coint(aligned_x, aligned_y)
+    return float(pvalue)

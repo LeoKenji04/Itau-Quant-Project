@@ -1,0 +1,8 @@
+{
+  "python.defaultInterpreterPath": "C:\\Users\\jezor\\miniconda3\\envs\\quant_pairs\\python.exe",
+  "python.terminal.activateEnvironment": true,
+  "python.analysis.extraPaths": [
+    "./src"
+  ],
+  "python.analysis.typeCheckingMode": "basic"
+}
