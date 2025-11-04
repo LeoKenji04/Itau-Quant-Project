@@ -11,6 +11,8 @@ joblib
 torch
 torchvision
 stable-baselines3
-gym
+gymnasium
 optuna
 tqdm
+pyarrow
+pysocks

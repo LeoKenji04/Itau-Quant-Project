@@ -27,6 +27,8 @@ if ROOT not in sys.path:
 
 import yfinance as yf
 import pandas as pd
+import requests
+import contextlib
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -36,16 +38,86 @@ def safe_name(ticker: str) -> str:
     # create filesystem-safe name
     return ticker.replace('/', '_').replace('^', '').replace('=', '_')
 
+@contextlib.contextmanager
+def _with_temporary_env(env_vars: dict):
+    """Context manager to temporarily set os.environ values and restore after.
+    env_vars: dict of env var -> value. If value is None the var is removed.
+    """
+    old = {}
+    try:
+        for k, v in env_vars.items():
+            old[k] = os.environ.get(k)
+            if v is None:
+                if k in os.environ:
+                    del os.environ[k]
+            else:
+                os.environ[k] = v
+        yield
+    finally:
+        for k, v in old.items():
+            if v is None:
+                if k in os.environ:
+                    del os.environ[k]
+            else:
+                os.environ[k] = v
 
-def download_ticker(ticker: str, start: str, end: str, max_retries: int, backoff_factor: float, pause: float) -> pd.DataFrame:
+
+def _load_proxies_from_file(path: str):
+    """Load proxies from a newline-separated file. Lines starting with # or empty are skipped.
+    Proxies should be full URLs like 'http://host:port' or 'socks5h://host:port'.
+    Returns a list of proxy strings.
+    """
+    if not path:
+        return []
+    res = []
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith('#'):
+                    continue
+                res.append(line)
+    except Exception:
+        logger.warning(f"Could not read proxies file: {path}")
+    return res
+
+
+def download_ticker(ticker: str, start: str, end: str, max_retries: int, backoff_factor: float, pause: float,
+                    proxies: List[str] = None, use_tor: bool = False) -> pd.DataFrame:
     """Download a single ticker with retries and exponential backoff.
-    Returns a pandas DataFrame with Date index and at least a 'Close' column.
+    Adds optional proxy rotation and Tor support. Returns a pandas DataFrame with Date index and at least a 'Close' column.
     Raises Exception if all attempts fail.
     """
+    # prepare proxies list
+    proxies = proxies or []
+    if use_tor:
+        # default Tor SOCKS proxy on localhost
+        proxies = proxies or ["socks5h://127.0.0.1:9050"]
+
     for attempt in range(1, max_retries + 1):
         try:
             logger.info(f"Downloading {ticker} (attempt {attempt}/{max_retries})")
-            df = yf.download(ticker, start=start, end=end, auto_adjust=True, progress=False, threads=False)
+
+            # choose proxy for this attempt: first attempt tries direct, subsequent attempts rotate proxies
+            proxy_to_use = None
+            if attempt > 1 and proxies:
+                proxy_to_use = proxies[(attempt - 2) % len(proxies)]
+
+            # If we have a proxy, temporarily set env vars so yfinance/requests honors it.
+            env = {}
+            if proxy_to_use:
+                env = {
+                    'HTTP_PROXY': proxy_to_use,
+                    'HTTPS_PROXY': proxy_to_use,
+                }
+
+            # Use temporary env if any proxy is set
+            if env:
+                with _with_temporary_env(env):
+                    df = yf.download(ticker, start=start, end=end, auto_adjust=True, progress=False, threads=False)
+            else:
+                df = yf.download(ticker, start=start, end=end, auto_adjust=True, progress=False, threads=False)
+
             if df is None or getattr(df, 'empty', False):
                 raise ValueError("Empty result from yfinance")
 
@@ -53,9 +125,14 @@ def download_ticker(ticker: str, start: str, end: str, max_retries: int, backoff
             if isinstance(df.columns, pd.MultiIndex):
                 df = df['Close']
 
-            # ensure Date as column
+            # if a Series returned, convert to DataFrame
+            if isinstance(df, pd.Series):
+                df = df.to_frame(name='Close')
+
+            # ensure Date as column/index
             if not isinstance(df.index, pd.DatetimeIndex):
-                df = df.reset_index().set_index('Date')
+                if 'Date' in df.columns:
+                    df = df.reset_index().set_index('Date')
 
             # keep only Close column
             if 'Close' in df.columns:
@@ -66,7 +143,12 @@ def download_ticker(ticker: str, start: str, end: str, max_retries: int, backoff
             return df
 
         except Exception as e:
-            logger.warning(f"Error downloading {ticker} (attempt {attempt}): {e}")
+            msg = str(e)
+            logger.warning(f"Error downloading {ticker} (attempt {attempt}): {msg}")
+            # Simple heuristic to detect blocking: 403/blocked keywords
+            if any(k in msg.lower() for k in ('403', 'forbidden', 'blocked', 'unusual traffic', 'captcha')):
+                logger.info("Detected possible IP block or captcha from provider. Will attempt proxies if available.")
+
             if attempt == max_retries:
                 raise
             sleep_for = pause * (backoff_factor ** (attempt - 1))
@@ -131,6 +213,8 @@ def incremental_download(
     max_retries: int = 6,
     backoff_factor: float = 2.5,
     sample: int = None,
+    proxies: List[str] = None,
+    use_tor: bool = False,
 ):
     os.makedirs(raw_dir, exist_ok=True)
     to_process = universe if sample is None else universe[:sample]
@@ -143,7 +227,8 @@ def incremental_download(
             continue
 
         try:
-            df = download_ticker(ticker, start, end, max_retries=max_retries, backoff_factor=backoff_factor, pause=pause)
+            df = download_ticker(ticker, start, end, max_retries=max_retries, backoff_factor=backoff_factor, pause=pause,
+                                 proxies=proxies, use_tor=use_tor)
             write_per_ticker(df, out_path)
         except Exception as e:
             logger.error(f"Failed to download {ticker} after {max_retries} attempts: {e}")
@@ -170,6 +255,8 @@ def parse_args():
     p.add_argument('--raw-dir', type=str, default=os.path.join(ROOT, 'raw_data'))
     p.add_argument('--max-retries', type=int, default=6)
     p.add_argument('--backoff-factor', type=float, default=2.5)
+    p.add_argument('--proxies-file', type=str, default=None, help='Path to newline-separated file with proxy URLs (http/socks)')
+    p.add_argument('--use-tor', action='store_true', help='Route requests through local Tor SOCKS proxy (127.0.0.1:9050)')
     return p.parse_args()
 
 
@@ -178,10 +265,13 @@ def main():
 
     universe = [
         "PETR4.SA","VALE3.SA","ITUB4.SA","ABEV3.SA","SUZB3.SA","WEGE3.SA",
-        "PICK","BZ=F","GC=F","HG=F","ZC=F","USDBRL=X","DXY","^TNX","^BVSP","SPY","EWZ"
+        "PICK","BZ=F","GC=F","HG=F","ZC=F","USDBRL=X","DXY","^TNX","^BVSP","SPY",
     ]
 
     master_path = os.path.join(args.raw_dir, 'prices_all_conservative.parquet')
+
+    # load proxies if provided
+    proxies = _load_proxies_from_file(args.proxies_file) if getattr(args, 'proxies_file', None) else None
 
     incremental_download(
         universe=universe,
@@ -194,6 +284,8 @@ def main():
         max_retries=args.max_retries,
         backoff_factor=args.backoff_factor,
         sample=args.sample,
+        proxies=proxies,
+        use_tor=getattr(args, 'use_tor', False),
     )
 
 

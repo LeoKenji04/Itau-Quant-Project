@@ -2,10 +2,9 @@ name: quant_pairs
 channels:
   - conda-forge
   - pytorch
-  - nvidia  # apenas se usar GPU NVIDIA
 dependencies:
   # Core Python e dados
-  - python=3.11
+  - python=3.10             
   - pandas
   - polars
   - numpy
@@ -27,12 +26,10 @@ dependencies:
   - pytorch
   - torchvision
   - torchaudio
-  - pytorch-cuda=11.8  # apenas se tiver GPU NVIDIA
   
   # Reinforcement Learning
   - stable-baselines3
-  - gym
-  - gym-anytrading
+  - gymnasium
   
   # Otimização e Ferramentas
   - optuna
@@ -48,40 +45,41 @@ dependencies:
   # Dados Financeiros
   - yfinance
   - pandas-datareader
-  - quandl
   
   # Utilitários
   - pip
   - pip:
+    - gym-anytrading
+    
       # Backtesting e Análise
-      - vectorbt
-      - empyrical
-      - riskfolio-lib
-      
+    - vectorbt
+    - empyrical
+    - riskfolio-lib
+    
       # Explicabilidade (opcional)
-      - shap
-      
+    - shap
+    
       # PyTorch Geometric (instalação específica)
-      - torch-geometric
-      
+    - torch-geometric
+    
       # APIs e Web
-      - requests
-      - beautifulsoup4
-      - selenium
-      
+    - requests
+    - beautifulsoup4
+    - selenium
+    
       # Análise Técnica
-      - ta
-      - ta-lib  # pode precisar de instalação separada no Windows
-      
+    - ta
+    - ta-lib 
+    
       # Corretoras e APIs
-      - ccxt
-      - python-binance
-      
+    - ccxt
+    - python-binance
+    
       # Utilitários Avançados
-      - python-dotenv
-      - loguru
-      - rich
-      
+    - python-dotenv
+    - loguru
+    - rich
+    
       # Processamento Paralelo
-      - dask
-      - ray
+    - dask
+    - ray
