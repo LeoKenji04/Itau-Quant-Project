@@ -1,7 +1,5 @@
 # Itau-Quant-Project — Explicação Didática
 
-Este documento é uma versão didática e estendida do README do projeto. Foi escrito como se estivéssemos em uma sala de aula — linguagem clara e exemplos visuais (conceituais) para quem está começando.
-
 ## 1 — Intuição principal
 
 Imagine dois ativos que, por alguma razão, se movem juntos no longo prazo: por exemplo, duas ações do mesmo setor ou um ativo e um derivativo ligado a ele. Mesmo que as cotações oscilem, a diferença entre eles (o "spread") tende a flutuar em torno de uma média.
@@ -101,11 +99,3 @@ Dicas: use `--drl-timesteps` baixo (ex.: 5000) para testes. Para produção aume
 - "No module named pyarrow" → `py -3 -m pip install --user pyarrow`
 - Yahoo Finance retorna 403/CAPTCHA → use `tools/incremental_downloader.py` com `--proxies-file` ou `--use-tor`.
 - Falta de índices ou tickers no cache → verifique `raw_data/` e execute downloader em modo amostra (`--sample`).
-
-## 9 — Próximos passos que eu posso aplicar para você (automático)
-
-- Atualizar `src/main.py` para passar nomes únicos por par e garantir que cada backtest gere uma pasta separada.
-- Criar `models/backtest_reports/README.md` curto que descreve os arquivos gerados (para apresentação).
-- Gerar um notebook auto-analisador que abre todas as pastas de backtest e gera um dashboard resumido.
-
-Se quiser que eu execute alguma dessas alterações — por exemplo atualizar o `main` para salvar relatórios com nomes únicos — diga qual prefere que eu faça e eu aplico em seguida.

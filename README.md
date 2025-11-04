@@ -94,6 +94,3 @@ Ao final dos backtests, cada execução gera uma pasta em `models/backtest_repor
 - Garanta nomes únicos para backtests (o `main` pode ser ajustado para isso) para evitar sobrescrita de relatórios.
 - Considere compactar (`zip`) a pasta `models/backtest_reports/` ao final se for transferir para outra máquina.
 
----
-
-Se quiser, eu atualizo o `src/main.py` para gerar nomes de pasta únicos por par automaticamente (recomendado para runs em lote). Deseja que eu aplique essa alteração agora? 
