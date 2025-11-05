@@ -3,6 +3,7 @@ import gymnasium as gym
 from gymnasium import spaces
 import numpy as np
 import pandas as pd
+from typing import Optional, Dict, Any, Tuple
 
 class PairsEnv(gym.Env):
     """
@@ -11,8 +12,7 @@ class PairsEnv(gym.Env):
     Action: MultiDiscrete per pair: 0 hold, 1 long spread, 2 short spread
     Reward: daily pnl net of cost
     """
-    metadata = {'render.modes': ['human']}
-
+    
     def __init__(self, prices: pd.DataFrame, pairs: list, lookback: int = 20, cost: float = 0.0005):
         super().__init__()
         self.prices = prices
@@ -25,26 +25,40 @@ class PairsEnv(gym.Env):
         self.action_space = spaces.MultiDiscrete([3]*self.K)
         # Precompute spreads and zscores
         self._precompute()
-        self.reset()
-
+        
     def _precompute(self):
         # build spread history arrays for each pair
         self.spreads = {}
         self.zscores = {}
+        # Epsilon para evitar divisão por zero no cálculo do Z-Score
+        epsilon = 1e-8 
+        
         for (a,b) in self.pairs:
-            s = self.prices[a] - self.prices[b]  # simple spread; for production use beta-adjusted
+            s = self.prices[a] - self.prices[b]  # simple spread
             self.spreads[(a,b)] = s.values
+            
             # rolling zscore
             mu = pd.Series(s).rolling(window=20,min_periods=1).mean().shift(1)
             sd = pd.Series(s).rolling(window=20,min_periods=1).std().shift(1)
-            z = (s - mu)/sd
+            
+            # CORREÇÃO 1: Adiciona epsilon para evitar divisão por zero
+            z = (s - mu) / (sd + epsilon) 
+            
             self.zscores[(a,b)] = z.fillna(0).values
 
-    def reset(self):
+    def reset(self, seed: Optional[int] = None, options: Optional[Dict[str, Any]] = None) -> Tuple[np.ndarray, Dict[str, Any]]:
+        """
+        CORREÇÃO 2: Assinatura atualizada (seed, options) e retorno (obs, info).
+        """
+        super().reset(seed=seed) # Chama o reset do Gymnasium para setar a seed
+        
         self.t = self.lookback
         self.positions = [0]*self.K
         self.equity = 1.0
-        return self._get_obs()
+        
+        obs = self._get_obs()
+        info = {"equity": self.equity} 
+        return obs, info # Retorno padrão Gymnasium
 
     def _get_obs(self):
         obs = []
@@ -52,9 +66,18 @@ class PairsEnv(gym.Env):
             spread_hist = self.spreads[pair][self.t-self.lookback:self.t].tolist()
             current_z = float(self.zscores[pair][self.t]) if self.t < len(self.zscores[pair]) else 0.0
             obs.extend(spread_hist + [current_z, float(self.positions[i])])
-        return np.array(obs, dtype=np.float32)
+            
+        obs_array = np.array(obs, dtype=np.float32)
 
-    def step(self, action):
+        # CORREÇÃO 3: Sanitização final para garantir que não haja NaNs ou Infinitos na observação
+        obs_array = np.nan_to_num(obs_array, nan=0.0, posinf=1e5, neginf=-1e5) 
+        
+        return obs_array
+
+    def step(self, action) -> Tuple[np.ndarray, float, bool, bool, Dict[str, Any]]:
+        """
+        CORREÇÃO 4: Assinatura atualizada para retornar 5 valores.
+        """
         # action: array length K with 0/1/2
         pnl = 0.0
         for i, act in enumerate(action):
@@ -76,11 +99,19 @@ class PairsEnv(gym.Env):
                 ret = 0.0
             pnl += new_pos * ret
             self.positions[i] = new_pos
+        
         self.equity *= (1 + pnl)
         self.t += 1
-        done = self.t >= len(self.prices) - 1
+        
+        # 'terminated' é fim natural, 'truncated' é fim forçado (ex: stop-loss)
+        terminated = self.t >= len(self.prices) - 1 
+        truncated = False 
+
         obs = self._get_obs()
-        return obs, pnl, done, {}
+        reward = pnl
+        info = {"equity": self.equity}
+        
+        return obs, reward, terminated, truncated, info # Retorno padrão Gymnasium (5 valores)
 
     def render(self, mode='human'):
         print(f"t={self.t}, equity={self.equity:.4f}")

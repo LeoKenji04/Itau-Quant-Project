@@ -7,6 +7,7 @@ import joblib
 import logging
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import roc_auc_score, accuracy_score
+from lightgbm import early_stopping, log_evaluation
 
 logger = logging.getLogger(__name__)
 
@@ -53,8 +54,10 @@ class BaselineLGB:
             train_data,
             valid_sets=[train_data, val_data],
             num_boost_round=500,
-            early_stopping_rounds=50,
-            verbose_eval=50,
+            callbacks=[
+                early_stopping(stopping_rounds=50, verbose=False), 
+                log_evaluation(period=50)                         
+            ]
         )
 
         y_pred = self.model.predict(X_val)

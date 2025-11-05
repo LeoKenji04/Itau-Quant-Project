@@ -6,6 +6,7 @@ import polars as pl
 import pandas as pd
 import warnings
 import datetime
+import numpy as np
 
 from data import baixar_dados
 from pairs_selection_ml import build_feature_label_dataset, train_baseline, infer_topk
@@ -16,12 +17,16 @@ from backtest import simular_backtest
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
 
+# Define o caminho do cache do dataset de features
+DATASET_CACHE_PATH = "../models/feature_dataset_cache.parquet"
+
 def main():
     # parse CLI args
     parser = argparse.ArgumentParser()
     parser.add_argument('--dry-run', action='store_true', help='Load data and build dataset but skip training and backtest')
     parser.add_argument('--log-level', default='INFO', help='Logging level (DEBUG, INFO, WARNING, ERROR)')
     parser.add_argument('--drl-timesteps', type=int, default=50000, help='Total timesteps for DRL agent training')
+    parser.add_argument('--force-rebuild', action='store_true', help='Force rebuilding the feature dataset, ignoring cache.') # Novo argumento para forçar reconstrução
     args = parser.parse_args()
 
     # configure warnings and logging
@@ -41,7 +46,12 @@ def main():
     ]
     data_inicio = "2015-01-01"
     data_fim = "2025-10-31"
+    
+    # Criar a pasta 'models' para o cache, se não existir
+    os.makedirs("../models", exist_ok=True)
+    
     # prefer conservative cache created by tools/run_download_conservative.py
+    # ... (o bloco de cache de preços brutos permanece o mesmo)
     cache_candidates = [
         "../raw_data/prices_all_conservative.parquet",
         "../raw_data/prices_all.parquet",
@@ -50,7 +60,7 @@ def main():
     cache = next((p for p in cache_candidates if os.path.exists(p)), cache_candidates[0])
 
     # =============================
-    # 📥 DOWNLOAD / CACHE
+    # 📥 DOWNLOAD / CACHE DE PREÇOS BRUTOS
     # =============================
     if os.path.exists(cache):
         logger.info("Usando cache local de preços.")
@@ -71,21 +81,17 @@ def main():
     # Converte Polars -> Pandas para compatibilidade
     df = df_pl.to_pandas()
 
-    # Alguns arquivos/parquets usam nomes "seguros" para ficheiros (ex: 'BZ=F' -> 'BZ_F.parquet').
-    # Mapear colunas do DataFrame de volta para os tickers originais do `universe` quando possível.
+    # Mapeamento e filtragem (mantido o mesmo)
     def safe_name_local(ticker: str) -> str:
         return ticker.replace('/', '_').replace('^', '').replace('=', '_')
 
-    # construir mapa safe->original para o universo esperado
     safe_to_original = {safe_name_local(t): t for t in universe}
 
-    # renomear colunas do df que correspondem a um ticker do universe em sua forma segura
     rename_map = {col: safe_to_original[col] for col in df.columns if col in safe_to_original}
     if rename_map:
         logger.info(f"Renomeando colunas do cache que correspondem ao universo: {list(rename_map.items())}")
         df = df.rename(columns=rename_map)
 
-    # Filtrar universe para apenas os tickers presentes no cache (após renomear)
     available = set(df.columns)
     present = [t for t in universe if t in available]
     missing = [t for t in universe if t not in available]
@@ -96,14 +102,25 @@ def main():
         return
     universe = present
 
-    # =============================
-    # 🧠 CONSTRUÇÃO DO DATASET (ML)
-    # =============================
-    logger.info("Construindo dataset de features/labels (rolling windows). Isso pode demorar...")
-    dataset = build_feature_label_dataset(universe, df, formation_window=252, horizon=90, step=21)
+    # ===============================================
+    # 🧠 CONSTRUÇÃO/CACHE DO DATASET DE FEATURES
+    # ===============================================
+    if os.path.exists(DATASET_CACHE_PATH) and not args.force_rebuild:
+        logger.info(f"Usando cache local do dataset de features: {DATASET_CACHE_PATH}")
+        dataset = pd.read_parquet(DATASET_CACHE_PATH)
+    else:
+        # A fase que demora
+        logger.info("Construindo dataset de features/labels (rolling windows). Isso pode demorar...")
+        # Use o step otimizado 63 para a execução final (ou 21 se o tempo não for problema)
+        dataset = build_feature_label_dataset(universe, df, formation_window=252, horizon=90, step=63) 
 
-    os.makedirs("../models", exist_ok=True)
-
+        # 💾 SALVAR NO CACHE
+        try:
+            dataset.to_parquet(DATASET_CACHE_PATH)
+            logger.info(f"Dataset de features salvo em cache: {DATASET_CACHE_PATH}")
+        except Exception as e:
+            logger.warning(f"Falha ao salvar o dataset de features em cache: {e}")
+            
     # If dry-run, stop after dataset construction
     if args.dry_run:
         logger.info("Dry-run complete: dataset built. Skipping training and backtest as requested.")
@@ -113,6 +130,7 @@ def main():
     # 🚀 TREINAMENTO BASELINE LGBM
     # =============================
     logger.info("Treinando baseline LightGBM...")
+    # ... (O restante do código permanece o mesmo)
     model = train_baseline(dataset, model_path="../models/lgb_baseline.pkl")
 
     # =============================
@@ -127,6 +145,12 @@ def main():
     # =============================
     pairs = [tuple(x.split("_")) for x in topk['pair'].tolist()]
 
+    # CORREÇÃO CRÍTICA: Sanear o DataFrame de Preços (df) antes de passar para o Ambiente DRL
+    # (Este DataFrame alimenta o PairsEnv e gera os spreads/z-scores)
+    # Substitui NaN por 0 e Infinitos por valores finitos.
+    df = df.fillna(0.0)
+    df = df.replace([np.inf, -np.inf], 0.0) # Ou use um valor limite se 0.0 for irrealista
+    
     logger.info("Treinando agente DRL (Deep Reinforcement Learning)... isso pode levar um tempo.")
     agent = train_agent(df, pairs, save_path="../models/drl_agent.zip", total_timesteps=args.drl_timesteps)
     logger.info("Treinamento DRL concluído com sucesso.")

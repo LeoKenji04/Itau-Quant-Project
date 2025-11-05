@@ -1,0 +1,6 @@
+CAGR: inf
+Vol: 0.0
+Sharpe: 0.0
+MaxDD: -0.9656038270471912
+HitRate: 1.0
+NumTrades: 263

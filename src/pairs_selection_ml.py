@@ -136,7 +136,6 @@ def train_baseline(df: pd.DataFrame,
     logger.info(f"Modelo supervisionado salvo em {model_path} | AUC={metrics.get('AUC',0):.3f}")
     return model, metrics
 
-
 # ============================================================
 # 3️⃣ Inferência dos top-k pares atuais (produção)
 # ============================================================
@@ -144,29 +143,15 @@ def infer_topk(model_path: str,
                prices_df: pd.DataFrame,
                universe: List[str],
                k: int = 5) -> pd.DataFrame:
-    """
-    Aplica modelo treinado em todos pares do universo e retorna os top-k pares
-    com maior score (Sharpe esperado).
-
-    Parameters
-    ----------
-    model_path : str
-        Caminho do modelo LightGBM salvo.
-    prices_df : pd.DataFrame
-        DataFrame de preços recentes.
-    universe : list[str]
-        Lista de tickers do universo.
-    k : int
-        Número de pares a selecionar.
-
-    Returns
-    -------
-    df_top : pd.DataFrame
-        DataFrame com os top-k pares e seus scores previstos.
-    """
+    
+    # ... (código de inicialização do modelo)
+    
     model = BaselineLGB()
     model.load_model(model_path)
-
+    
+    # Define as colunas de identificação para REMOÇÃO
+    ID_COLS = ["pair", "a", "b", "formation_end"] # Essas são as colunas NÃO-numéricas
+    
     rows = []
     for i in range(len(universe)):
         for j in range(i + 1, len(universe)):
@@ -175,13 +160,24 @@ def infer_topk(model_path: str,
             if not feats:
                 continue
 
+            # 1. Cria o DataFrame temporário (X)
             X = pd.DataFrame([feats])
-            # Usa apenas as colunas do modelo
-            if hasattr(model, "feature_names"):
-                X = X.reindex(columns=model.feature_names, fill_value=0)
-            X = X.fillna(0)
-
+            
+            # 2. REMOVE as colunas de texto (IDs)
+            # Remove as colunas que são strings (a, b, pair) para o modelo LGBM
+            X = X.drop(columns=[col for col in ID_COLS if col in X.columns])
+            
+            # 3. Reindexa/Garante Ordem das Features e Trata NaN
+            # Usa as feature_names salvas no modelo LGBM treinado para garantir que X tenha as colunas corretas na ordem correta
+            if hasattr(model.model, "feature_name_"):
+                # O LightGBM armazena a lista de features em .feature_name_
+                X = X.reindex(columns=model.model.feature_name_, fill_value=0)
+            
+            X = X.fillna(0) # Trata qualquer NaN remanescente
+            
+            # 4. Inferência (Score)
             score = model.predict_proba(X)[0]
+            
             rows.append({"pair": f"{a}_{b}", "score": float(score)})
 
     df = pd.DataFrame(rows).sort_values("score", ascending=False).reset_index(drop=True)

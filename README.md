@@ -4,7 +4,7 @@
 Este repositório implementa uma estratégia de pares baseada em cointegração. A ideia central é construir um spread entre dois ativos (usando um hedge ratio, `beta`) e aproveitar desvios significativos desse spread para operar reversões à média.
 
 ## 2. Estrutura e módulos principais
-Resumo dos arquivos e módulos que compõem o projeto (use os nomes de arquivos para localizar a lógica):
+Resumo dos arquivos e módulos que compõem o projeto:
 
 - `src/data.py` — coleta e pré-processamento de dados de preços (leitura/gravação Parquet).
 - `tools/incremental_downloader.py` — downloader robusto (retry, pause, rotação de proxies, suporte Tor) que salva parquets em `raw_data/`.
@@ -88,7 +88,7 @@ Ao final dos backtests, cada execução gera uma pasta em `models/backtest_repor
 - Dependências faltando (ex.: `stable-baselines3`, `torch`, `gymnasium`): instale conforme necessidade para treinar DRL.
 - Yahoo Finance retornando 403/CAPTCHA: use `tools/incremental_downloader.py` com `--proxies-file` ou `--use-tor`.
 
-## 6. Sugestões rápidas
+## 6. Sugestões
 
 - Use `--dry-run` após alterações de código para evitar treinos/baixos longos por engano.
 - Garanta nomes únicos para backtests (o `main` pode ser ajustado para isso) para evitar sobrescrita de relatórios.

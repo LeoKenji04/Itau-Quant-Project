@@ -1,0 +1,8 @@
+Gym has been unmaintained since 2022 and does not support NumPy 2.0 amongst other critical functionality.
+Please upgrade to Gymnasium, the maintained drop-in replacement of Gym, or contact the authors of your software and request that they upgrade.
+Users of this version of Gym should be able to simply replace 'import gym' with 'import gymnasium as gym' in the vast majority of cases.
+See the migration guide at https://gymnasium.farama.org/introduction/migration_guide/ for additional information.
+2025-11-04 00:13:07,604 [INFO] Usando cache local de preços.
+2025-11-04 00:13:07,680 [INFO] Renomeando colunas do cache que correspondem ao universo: [('PETR4.SA', 'PETR4.SA'), ('VALE3.SA', 'VALE3.SA'), ('ITUB4.SA', 'ITUB4.SA'), ('ABEV3.SA', 'ABEV3.SA'), ('SUZB3.SA', 'SUZB3.SA'), ('WEGE3.SA', 'WEGE3.SA'), ('PICK', 'PICK'), ('DXY', 'DXY'), ('SPY', 'SPY')]
+2025-11-04 00:13:07,687 [INFO] Construindo dataset de features/labels (rolling windows). Isso pode demorar...
+2025-11-04 00:13:07,688 [INFO] Iniciando construção do dataset supervisionado: 16 ativos | janela=252 | horizonte=90
